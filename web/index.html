@@ -595,6 +595,58 @@
     text-align: center;
   }
 
+  /* Octave selector */
+  .octave-wrap {
+    margin: 10px 0 0;
+  }
+  .octave-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .octave-label {
+    font-size: 8px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition: color 150ms;
+    min-width: 80px;
+  }
+  .octave-label.active { color: var(--amber); }
+  .octave-selector {
+    display: flex;
+    background: var(--groove);
+    border-radius: 5px;
+    border: 1px solid #0a0908;
+    overflow: hidden;
+    flex: 1;
+  }
+  .oct-seg {
+    flex: 1;
+    padding: 5px 2px;
+    text-align: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: var(--dim);
+    cursor: pointer;
+    user-select: none;
+    border-right: 1px solid #0a0908;
+    transition: all 150ms;
+  }
+  .oct-seg:last-child { border-right: none; }
+  .oct-seg:hover { color: var(--cream); }
+  .oct-seg.active {
+    background: #2a2010;
+    color: var(--amber2);
+  }
+  .oct-seg.inactive {
+    opacity: 0.3;
+    cursor: default;
+    pointer-events: none;
+  }
+
   /* LFO sync toggle */
   .lfo-sync-wrap {
     display: flex;
@@ -755,6 +807,20 @@
   <!-- Knob context hint -->
   <div class="knob-context-hint" id="knobContextHint">
     <span class="kch-arrow">↳</span> knobs control <span id="kchTrack">global reverb &amp; wow flutter</span>
+  </div>
+
+  <!-- Octave selector -->
+  <div class="octave-wrap">
+    <div class="octave-row">
+      <div class="octave-label" id="octaveLabel">Oct</div>
+      <div class="octave-selector" id="octaveSelector">
+        <div class="oct-seg inactive" data-oct="-2">-2</div>
+        <div class="oct-seg inactive" data-oct="-1">-1</div>
+        <div class="oct-seg inactive active" data-oct="0">0</div>
+        <div class="oct-seg inactive" data-oct="+1">+1</div>
+        <div class="oct-seg inactive" data-oct="+2">+2</div>
+      </div>
+    </div>
   </div>
 
   <div class="divider"></div>
@@ -935,6 +1001,8 @@ function setTrackContext(slotIdx) {
   const kB = document.querySelector('[data-param="B"]');
   if (kA) kA.dataset.val = aVal;
   if (kB) kB.dataset.val = bVal;
+
+  updateOctaveDisplay();
 }
 
 // Mutate state
@@ -1424,7 +1492,7 @@ function playHat(t, open) {
 
 function playBass(t) {
   const chord = getCurrentChord();
-  const midiNote = chord.bassNotes[bassNoteIdx % chord.bassNotes.length] - 12;
+  const midiNote = chord.bassNotes[bassNoteIdx % chord.bassNotes.length] - 12 + octaveOffsets.bass * 12;
   bassNoteIdx++;
   const hz = midiToHz(midiNote);
   const o = ctx.createOscillator();
@@ -1448,7 +1516,7 @@ function playPad(t) {
   const detuneAmt = 1 + trackParams.pad.A * 0.025; // A: tight → wide woozy (up to 2.5% detune)
   const attackTime = 0.1 + trackParams.pad.B * 1.2;  // B: snappy → very slow attack
   notes.forEach((midi) => {
-    const hz = midiToHz(midi);
+    const hz = midiToHz(midi + octaveOffsets.pad * 12);
     const o1 = ctx.createOscillator();
     const o2 = ctx.createOscillator();
     o1.type = 'triangle'; o2.type = 'triangle';
@@ -1478,7 +1546,7 @@ function playMelody(t, slotIdx) {
     r -= weights[i];
     if (r <= 0) { midi = pool[i]; break; }
   }
-  const hz = midiToHz(midi);
+  const hz = midiToHz(midi + octaveOffsets.melody * 12);
   const noteLen = 1 + trackParams.melody.B * 3;  // B: short → long
   const o = ctx.createOscillator();
   o.type = 'triangle';
@@ -1950,6 +2018,29 @@ function updateMutateDisplay(rate) {
   else el.textContent = 'chaos';
 }
 
+// ===================== OCTAVE =====================
+const octaveOffsets = { bass: 0, pad: 0, melody: 0 };
+const OCT_TRACKS = new Set(['bass', 'pad', 'melody']);
+
+function updateOctaveDisplay() {
+  const track = activeTrackContext;
+  const applicable = track && OCT_TRACKS.has(track);
+  const segs = document.querySelectorAll('.oct-seg');
+  const label = document.getElementById('octaveLabel');
+
+  segs.forEach(s => {
+    s.classList.toggle('inactive', !applicable);
+    if (applicable) {
+      s.classList.toggle('active', parseInt(s.dataset.oct) === octaveOffsets[track]);
+    }
+  });
+
+  if (label) {
+    label.textContent = applicable ? 'Oct — ' + track : 'Oct';
+    label.classList.toggle('active', applicable);
+  }
+}
+
 // ===================== LFO =====================
 const lfoTargets = new Set();   // params currently assigned
 let lfoRateNorm = 0.3;          // 0–1 normalized (log-mapped to Hz)
@@ -2394,6 +2485,16 @@ function init() {
 
   // Vertical sliders
   initSliders();
+
+  // Octave selector
+  document.querySelectorAll('.oct-seg').forEach(seg => {
+    seg.addEventListener('click', function() {
+      const track = activeTrackContext;
+      if (!track || !OCT_TRACKS.has(track)) return;
+      octaveOffsets[track] = parseInt(this.dataset.oct);
+      updateOctaveDisplay();
+    });
+  });
 
   // LFO assign buttons
   document.querySelectorAll('.lfo-assign').forEach(btn => {
